@@ -1,11 +1,15 @@
-//! Markdown to HTML: comrak (GFM) and syntect code highlighting with line numbers.
+//! Markdown to HTML: comrak (GFM), syntect code highlighting with line numbers,
+//! and diagram fences (mermaid in the browser, graphviz through the `dot` binary).
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write as _};
-use std::sync::OnceLock;
+use std::hash::{Hash, Hasher};
+use std::io::Write as _;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 
-use comrak::adapters::{SyntaxHighlightMeta, SyntaxHighlighterAdapter};
+use comrak::adapters::{CodefenceMeta, CodefenceRendererAdapter, SyntaxHighlightMeta, SyntaxHighlighterAdapter};
 use comrak::options::Plugins;
 use comrak::{Options, markdown_to_html_with_plugins};
 use syntect::html::{ClassStyle, css_for_theme_with_class_style, line_tokens_to_classed_spans};
@@ -169,6 +173,67 @@ impl SyntaxHighlighterAdapter for Highlighter {
     }
 }
 
+struct Mermaid;
+
+impl CodefenceRendererAdapter for Mermaid {
+    fn write(&self, output: &mut dyn fmt::Write, f: &CodefenceMeta<'_>) -> fmt::Result {
+        write!(output, "<div class=\"diagram\"><pre class=\"mermaid\">{}</pre></div>", escape(f.code))
+    }
+}
+
+struct Graphviz;
+
+fn graphviz_cache() -> &'static Mutex<HashMap<u64, Result<String, String>>> {
+    static CACHE: OnceLock<Mutex<HashMap<u64, Result<String, String>>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+fn run_dot(code: &str) -> Result<String, String> {
+    let mut child = Command::new("dot")
+        .arg("-Tsvg")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run `dot` (install Graphviz): {e}"))?;
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let input = code.to_string();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let _ = writer.join();
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let svg = String::from_utf8_lossy(&out.stdout);
+    // Drop the XML prolog and doctype; keep the <svg> element only.
+    Ok(svg.find("<svg").map(|i| svg[i..].to_string()).unwrap_or_else(|| svg.to_string()))
+}
+
+impl CodefenceRendererAdapter for Graphviz {
+    fn write(&self, output: &mut dyn fmt::Write, f: &CodefenceMeta<'_>) -> fmt::Result {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        f.code.hash(&mut hasher);
+        let key = hasher.finish();
+        let cached = graphviz_cache().lock().unwrap().get(&key).cloned();
+        let result = cached.unwrap_or_else(|| {
+            let r = run_dot(f.code);
+            graphviz_cache().lock().unwrap().insert(key, r.clone());
+            r
+        });
+        match result {
+            Ok(svg) => write!(output, "<div class=\"diagram graphviz\">{svg}</div>"),
+            Err(e) => write!(
+                output,
+                "<div class=\"diagram-error\"><strong>Graphviz error:</strong> {}<pre>{}</pre></div>",
+                escape(&e),
+                escape(f.code)
+            ),
+        }
+    }
+}
+
 pub fn render(markdown: &str) -> String {
     let mut options = Options::default();
     let ext = &mut options.extension;
@@ -190,9 +255,15 @@ pub fn render(markdown: &str) -> String {
     options.render.tasklist_classes = true;
     options.render.figure_with_caption = false;
 
+    let mermaid = Mermaid;
+    let graphviz = Graphviz;
     let highlighter = Highlighter;
     let mut plugins = Plugins::default();
     plugins.render.codefence_syntax_highlighter = Some(&highlighter);
+    plugins.render.codefence_renderers.insert("mermaid".into(), &mermaid);
+    for lang in ["dot", "graphviz", "gv"] {
+        plugins.render.codefence_renderers.insert(lang.into(), &graphviz);
+    }
     markdown_to_html_with_plugins(markdown, &options, &plugins)
 }
 
