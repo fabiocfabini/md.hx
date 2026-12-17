@@ -76,6 +76,13 @@ Standalone use: `md-hx-server README.md` serves one file until interrupted.
 cargo test
 ```
 
+## AI Disclosure
+
+This plugin was developed with the help of Claude Opus 5.5. I write a lot of Markdown in Helix and
+missed seeing it the way GitHub shows it while I edit. Claude did essentially all of the coding,
+with only a few design decisions on my part. I'm making it available in case anyone else is
+looking for a Markdown preview in Helix.
+
 ## License
 
 [MIT](LICENSE)
