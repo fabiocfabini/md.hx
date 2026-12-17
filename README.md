@@ -75,3 +75,7 @@ Standalone use: `md-hx-server README.md` serves one file until interrupted.
 ./scripts/vendor.sh   # re-download the browser assets into vendor/
 cargo test
 ```
+
+## License
+
+[MIT](LICENSE)
