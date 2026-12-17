@@ -9,6 +9,6 @@ stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/md-hx" && cp cog.scm md.scm "$stage/md-hx/"
 (cd "$stage/md-hx" && forge install)
 echo
-echo "Add to ~/.config/helix/helix.scm:"
+echo "Add to ~/.config/helix/init.scm:"
 echo '  (require "md-hx/md.scm")'
 echo '  (keymap (global) (normal (space (m ":md-preview"))))'
