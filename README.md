@@ -1,80 +1,98 @@
 # md.hx
 
-GitHub-style Markdown preview for the [Helix](https://helix-editor.com) Steel fork.
-Press `Space m` on a Markdown file and it opens rendered in your browser; every save
-updates the page in place, scroll position kept.
+Markdown Viewer Plugin for the Helix Editor. See [examples/showcase.md](examples/showcase.md).
 
-It renders what GitHub renders: GFM tables, task lists, footnotes, alerts
-(`> [!NOTE]`), raw HTML (`<details>`, `<video>`, sized `<img>`), images, video and
-audio (`![clip](demo.mp4)` becomes a player), KaTeX math (`$...$`, `$$...$$`),
-highlighted code with line numbers, and diagrams (`mermaid`, `dot`/`graphviz`).
-See [examples/showcase.md](examples/showcase.md).
+## Installation and Plugin Registration
 
-## Install
+md.hx requires [Helix's Steel fork](https://github.com/mattwparas/helix), by `mattwparas`, and
+**Rust** (cargo) to build the preview server. Graphviz diagrams need the `dot` binary.
 
-Needs Rust (cargo) and forge. Graphviz diagrams need the `dot` binary.
+### Installation
 
 ```sh
-./scripts/install.sh
+forge pkg install --git https://github.com/fabiocfabini/md.hx.git
+cargo install --locked --git https://github.com/fabiocfabini/md.hx.git
 ```
 
-This installs the `md-hx-server` binary into `~/.cargo/bin` and the Steel plugin
-into `~/.local/share/steel/cogs/md-hx`. Then add to `~/.config/helix/init.scm`:
+The first command installs the plugin. The second builds the preview server, `md-hx-server`, into
+`~/.cargo/bin`, which must be on your `PATH`.
+
+### Registration
+
+Add the following to your `init.scm`:
 
 ```scheme
 (require "md-hx/md.scm")
+
+;; Optional: settings (these are the defaults; see Configuration below)
+(md-configure! #:port 7878
+               #:host "127.0.0.1"
+               #:browser #t
+               #:server "md-hx-server")
+
+;; Optional: Space m opens the preview (see Keybindings below)
+(require "helix/keymaps.scm")
 (keymap (global) (normal (space (m ":md-preview"))))
 ```
 
-## Commands I Like
+## Usage
 
-| Command | What it does |
-|---|---|
+| Command | Function |
+| --- | --- |
 | `:md-preview` | Preview the current file. An open preview tab switches to it; a browser opens only if no tab is showing. |
 | `:md-preview-browser` | Open the current file in a new browser tab. |
 | `:md-preview-url` | Show the preview URL. |
 | `:md-preview-stop` | Stop the server. It also stops by itself when Helix exits. |
 
-Optional settings, all keywords optional:
-
-```scheme
-(md-configure! #:port 7878          ; first port tried; the next free one is used if busy
-               #:host "127.0.0.1"   ; address to bind
-               #:browser #t         ; #f: never open a browser, only show the URL
-               #:server "md-hx-server")
-```
+Every save updates the page in place and keeps the scroll position.
 
 Set `MD_HX_BROWSER` to choose the program that opens URLs (default `xdg-open`, `open` on macOS).
 
-## Remote Helix (SSH)
+### Remote Helix (SSH)
 
-When Helix runs over SSH (`SSH_CONNECTION` or `SSH_TTY` set) no browser is opened.
-The status line shows the URL; forward the port and open it locally:
+When Helix runs over SSH (`SSH_CONNECTION` or `SSH_TTY` set), no browser is opened. The status
+line shows the URL; forward the port and open it locally:
 
 ```sh
 ssh -L 7878:localhost:7878 your-host     # or LocalForward 7878 localhost:7878 in ~/.ssh/config
 ```
 
-All assets (Mermaid, KaTeX, fonts, CSS) are embedded in the server binary, so the
-page needs no internet access, and images and video stream through the tunnel.
+All assets (Mermaid, KaTeX, fonts, CSS) are embedded in the server binary, so the page needs no
+internet access, and images and video stream through the tunnel.
 
-## How it works
+## Keybindings
 
-`md.scm` spawns `md-hx-server` once per Helix session and drives it over stdin
-(`open`, `reload`, `browser`). The server renders with comrak + syntect, runs `dot`
-for Graphviz, serves the page and the files next to it, and pushes changes to the
-page over server-sent events. Saves are caught both by Helix's `document-saved` hook
-and by polling the file. The server exits when its stdin closes, so it never
-outlives the editor.
+md.hx binds no keys by itself. The Registration example above binds `Space m`:
 
-Standalone use: `md-hx-server README.md` serves one file until interrupted.
+| Keys | Command |
+| --- | --- |
+| `Space m` | `:md-preview` |
 
-## Development
+## Configuration
 
-```sh
-./scripts/vendor.sh   # re-download the browser assets into vendor/
-cargo test
-```
+`md-configure!` takes these optional keyword arguments:
+
+| Option | Default | Values |
+| --- | --- | --- |
+| `#:port` | `7878` | The first port tried; the next free one is used if it is busy. |
+| `#:host` | `"127.0.0.1"` | The address the server binds to. |
+| `#:browser` | `#t` | `#f`: never open a browser, only show the URL. |
+| `#:server` | `"md-hx-server"` | The path to the server binary. The default is looked up on `PATH`. |
+
+**Limitations:**
+* Only saved changes are shown; unsaved edits aren't.
+* The page doesn't scroll along with Helix's cursor.
+* Graphviz blocks need `dot` installed where Helix runs; without it they show an error.
+* Raw HTML isn't sanitized, so only preview files you trust.
+* The server serves the files under Helix's working directory, on `127.0.0.1` only.
+* Tested on Linux x86_64.
+
+## Dependencies
+
+- [Helix Steel fork](https://github.com/mattwparas/helix)
+- [Steel](https://github.com/mattwparas/steel)
+- [Rust](https://www.rust-lang.org/tools/install) (cargo)
+- [Graphviz](https://graphviz.org/) (optional, for `dot` diagrams)
 
 ## AI Disclosure
 
